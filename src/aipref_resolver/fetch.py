@@ -45,6 +45,22 @@ _MAX_POLICY_BYTES = 512 * 1024
 DEFAULT_MAX_DOCUMENT_BYTES = 16 * 1024 * 1024
 
 
+class _RedirectHandler(urllib.request.HTTPRedirectHandler):
+    def __init__(self, max_redirects: int) -> None:
+        # RFC 9309 Section 2.3.1.2: follow at least five consecutive redirects.
+        self.max_redirections = max_redirects
+        self.max_repeats = max_redirects
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        count = getattr(req, "_aipref_redirects", 0)
+        if count >= self.max_redirections:
+            raise urllib.error.HTTPError(req.full_url, code, "redirect limit exceeded", headers, fp)
+        redirected = super().redirect_request(req, fp, code, msg, headers, newurl)
+        if redirected is not None:
+            redirected._aipref_redirects = count + 1
+        return redirected
+
+
 def _is_document(ctype: str, url: str) -> bool:
     """EPUB or PDF by Content-Type, or by file extension when the type is generic."""
     ct = ctype.split(";")[0].strip().lower()
@@ -193,7 +209,11 @@ class Fetcher:
         delay: float = 0.0,
         max_document_bytes: int = DEFAULT_MAX_DOCUMENT_BYTES,
         allow_private_policy_hosts: bool = False,
+        max_redirects: int = 5,
     ) -> None:
+        if type(max_redirects) is not int or max_redirects < 0:
+            raise ValueError("max_redirects must be a non-negative integer")
+        self.max_redirects = max_redirects
         self.http_user_agent = http_user_agent
         self.timeout = timeout
         self.cache_ttl = cache_ttl
@@ -225,7 +245,8 @@ class Fetcher:
             req = urllib.request.Request(
                 _ascii_url(url), method=method, headers={"User-Agent": self.http_user_agent}
             )
-            with urllib.request.urlopen(req, timeout=self.timeout) as resp:
+            opener = urllib.request.build_opener(_RedirectHandler(self.max_redirects))
+            with opener.open(req, timeout=self.timeout) as resp:
                 limit = (
                     max_bytes(resp.headers.get("Content-Type", ""), resp.geturl())
                     if callable(max_bytes)

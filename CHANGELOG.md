@@ -3,6 +3,12 @@
 All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow SemVer.
 
+## [Unreleased]
+
+### Changed
+- The network fetcher follows at most five redirects per request by default, configurable
+  with `Fetcher(max_redirects=...)`; all hops count, including cycles.
+
 ## [0.4.0] - 2026-12-10
 
 ### Security

@@ -187,6 +187,52 @@ def server() -> Iterator[str]:
     srv.shutdown()
 
 
+@pytest.mark.parametrize(
+    ("hops", "limit", "expected"), [(5, 5, 200), (6, 5, 302), (2, 0, 302), (2, 2, 200), (11, 11, 200)]
+)
+def test_redirect_limit(
+    server: str, monkeypatch: pytest.MonkeyPatch, hops: int, limit: int, expected: int
+) -> None:
+    for hop in range(hops):
+        monkeypatch.setitem(_ROUTES, f"/hop/{hop}", (302, {"Location": f"/hop/{hop + 1}"}, b""))
+    monkeypatch.setitem(_ROUTES, f"/hop/{hops}", (200, {}, b"done"))
+    fetcher = Fetcher() if limit == 5 else Fetcher(max_redirects=limit)
+    result = fetcher.get(server + "/hop/0", 100)
+    assert result.status == expected
+    assert len(_Handler.hits) == min(hops, limit) + 1
+    if expected == 200:
+        assert result.body == b"done"
+        assert result.url == server + f"/hop/{hops}"
+    # The limit applies per request, rather than accumulating in the opener.
+    _Handler.hits.clear()
+    assert fetcher.get(server + "/hop/0", 100).status == expected
+    assert len(_Handler.hits) == min(hops, limit) + 1
+
+
+@pytest.mark.parametrize(("hops", "expected"), [(5, RobotsStatus.PARSED), (6, RobotsStatus.UNREACHABLE)])
+def test_robots_redirect_limit(
+    server: str, monkeypatch: pytest.MonkeyPatch, hops: int, expected: RobotsStatus
+) -> None:
+    paths = ["/robots.txt"] + [f"/robots-hop/{hop}" for hop in range(1, hops + 1)]
+    for hop in range(hops):
+        monkeypatch.setitem(_ROUTES, paths[hop], (302, {"Location": paths[hop + 1]}, b""))
+    monkeypatch.setitem(_ROUTES, paths[-1], (200, {}, b"User-agent: *\nDisallow: /private\n"))
+    assert Fetcher().robots(server + "/").status is expected
+
+
+def test_redirect_limit_repeated_url(server: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setitem(_ROUTES, "/loop-a", (302, {"Location": "/loop-b"}, b""))
+    monkeypatch.setitem(_ROUTES, "/loop-b", (302, {"Location": "/loop-a"}, b""))
+    assert Fetcher().get(server + "/loop-a", 100).status == 302
+    assert len(_Handler.hits) == 6
+
+
+@pytest.mark.parametrize("limit", [-1, 1.5, True, "5"])
+def test_invalid_redirect_limit(limit: object) -> None:
+    with pytest.raises(ValueError, match="max_redirects"):
+        Fetcher(max_redirects=limit)
+
+
 def test_fetcher_signals_and_cache(server: str) -> None:
     f = Fetcher(timeout=5)
     sig = f.signals(server + "/page", product_token="MyBot")
