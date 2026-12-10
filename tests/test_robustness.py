@@ -150,6 +150,15 @@ def test_html_meta_vectors(case: dict[str, object]) -> None:
         "<!" * 500_000,
         '<meta name="x">' * 70_000,
     ],
+    ids=[
+        "open-comment",
+        "repeated-angle-brackets",
+        "long-quoted-attribute",
+        "repeated-open-tag",
+        "partial-script-closers",
+        "repeated-declaration-openers",
+        "many-meta-elements",
+    ],
 )
 def test_hostile_html_is_fast(html: str) -> None:
     _timed(tdm_from_html, html)
