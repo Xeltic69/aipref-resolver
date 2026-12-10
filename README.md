@@ -272,8 +272,10 @@ The implemented revisions are exported as `aipref_resolver.VOCAB_REVISION`, `ATT
 - PDF metadata: uncompressed XMP packets and `FlateDecode` metadata streams are read. Other filters,
   encrypted metadata and object streams that hide the metadata dictionary are reported or missed.
   EPUB: only the Package Document metadata is read (the spec defines no per-resource values).
-- No `X-Robots-Tag`, `<meta name="robots">`, `noai` meta tags, `ai.txt`, or licensing
-  directives (e.g. `License:` lines seen in the wild) are evaluated. Unknown keys are reported as warnings.
+- The resolver reports [`X-Robots-Tag`](https://developers.google.com/search/docs/crawling-indexing/robots-meta-tag#xrobotstag)
+  for inspection. Repeated values and crawler qualifiers are kept in the report. The usage decision still
+  follows the precedence rules above. Robots and `noai` HTML meta tags, `ai.txt`, and licensing directives
+  such as `License:` are outside the evaluated inputs. Unknown keys are reported as warnings.
 - The Scrapy middleware fetches site files with blocking I/O (once per origin).
 - Redirects are followed by `urllib` (up to 10). RFC 9309 only requires 5.
 - This does not tell you what the law requires.

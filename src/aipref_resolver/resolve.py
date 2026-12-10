@@ -17,7 +17,7 @@ Precedence, in order (see README "Precedence"):
 from __future__ import annotations
 
 from collections.abc import Iterable, Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 from .robots import RobotsStatus, RobotsTxt
 from .tdmdoc import TdmDocument
@@ -129,6 +129,7 @@ _SPEC_CU_ROBOTS = "draft-ietf-aipref-attach-05 s3 / draft-ietf-aipref-vocab-08"
 _SPEC_CU_HTTP = "draft-ietf-aipref-attach-05 s2 / draft-ietf-aipref-vocab-08"
 _SPEC_CS = "Cloudflare Content Signals Policy (contentsignals.org)"
 _SPEC_TDM = "W3C TDMRep CG Final Report 2024-05-10"
+_SPEC_X_ROBOTS_TAG = "Google Search Central X-Robots-Tag documentation"
 
 
 def _tdm_chain(url: str, signals: Signals, headers: dict[str, str]) -> tuple[TdmValue | None, list[TdmValue]]:
@@ -190,6 +191,12 @@ def resolve(
                 f"{cr.reason} (group: {groups})" + (f" [line {cr.rule.line}]" if cr.rule else ""),
                 "crawl",
             )
+        )
+    # X-Robots-Tag is shown as published, including any crawler qualifiers.
+    # It is outside the attach-05 / vocab-08 permission decision.
+    if (robots_tag := headers.get("x-robots-tag")) is not None:
+        found.append(
+            Signal("HTTP X-Robots-Tag header", _SPEC_X_ROBOTS_TAG, Pref.UNSPECIFIED, robots_tag.strip())
         )
     if crawl_ok is False:
         return Decision(
@@ -306,8 +313,10 @@ def tdm_policy_urls(url: str, signals: Signals) -> list[str]:
 
 def explain(url: str, user_agent: str, signals: Signals, **kwargs: object) -> dict[str, object]:
     """Resolve every purpose and dump all raw signal sources (for humans/debugging)."""
+    hdrs = normalize_headers(signals.headers)
+    normalized = replace(signals, headers=hdrs) if signals.headers is not None else signals
     decisions = {
-        p.value: resolve(url, user_agent, p, signals, **kwargs).to_dict()  # type: ignore[arg-type]
+        p.value: resolve(url, user_agent, p, normalized, **kwargs).to_dict()  # type: ignore[arg-type]
         for p in Purpose
     }
     raw: dict[str, object] = {}
@@ -315,8 +324,11 @@ def explain(url: str, user_agent: str, signals: Signals, **kwargs: object) -> di
         raw["robots.txt"] = signals.robots.to_dict()
     if signals.tdmrep is not None:
         raw["tdmrep.json"] = signals.tdmrep.to_dict()
-    hdrs = normalize_headers(signals.headers)
-    rel = {k: v for k, v in hdrs.items() if k in ("content-usage", "tdm-reservation", "tdm-policy")}
+    rel = {
+        k: v
+        for k, v in hdrs.items()
+        if k in ("content-usage", "tdm-reservation", "tdm-policy", "x-robots-tag")
+    }
     if signals.headers is not None:
         raw["headers"] = rel
     if signals.html is not None:

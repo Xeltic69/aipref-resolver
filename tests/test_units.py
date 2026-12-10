@@ -98,6 +98,27 @@ def test_tdm_purposes_configurable() -> None:
     assert d.decision is Pref.DISALLOWED
 
 
+def test_x_robots_tag_is_reported_without_changing_preferences() -> None:
+    url = "https://e.com/x"
+    headers = [("X-Robots-Tag", "Bot: noai"), ("x-robots-tag", "noimageai")]
+    signals = Signals(headers=[*headers, ("Content-Usage", "train-ai=y")])
+    baseline = Signals(headers=[("Content-Usage", "train-ai=y")])
+    for purpose in Purpose:
+        result = resolve(url, "Bot", purpose, signals)
+        assert result.decision is resolve(url, "Bot", purpose, baseline).decision
+        [advisory] = [s for s in result.signals if s.source == "HTTP X-Robots-Tag header"]
+        assert advisory.detail == "Bot: noai, noimageai"
+        assert advisory.effect is Pref.UNSPECIFIED
+
+    explanation = explain(url, "Bot", Signals(headers=iter(headers)))
+    raw = explanation["sources"]
+    assert isinstance(raw, dict)
+    assert raw["headers"] == {"x-robots-tag": "Bot: noai, noimageai"}
+    decisions = explanation["decisions"]
+    assert isinstance(decisions, dict)
+    assert all(d["signals"][0]["detail"] == "Bot: noai, noimageai" for d in decisions.values())
+
+
 # --- CLI ---------------------------------------------------------------------------
 
 
