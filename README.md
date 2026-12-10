@@ -275,7 +275,12 @@ The implemented revisions are exported as `aipref_resolver.VOCAB_REVISION`, `ATT
 - No `X-Robots-Tag`, `<meta name="robots">`, `noai` meta tags, `ai.txt`, or licensing
   directives (e.g. `License:` lines seen in the wild) are evaluated. Unknown keys are reported as warnings.
 - The Scrapy middleware fetches site files with blocking I/O (once per origin).
-- Redirects are followed by `urllib` (up to 10). RFC 9309 only requires 5.
+- Redirects are followed up to five hops per request by default, including for `robots.txt`,
+  in line with [RFC 9309 Section 2.3.1.2](https://www.rfc-editor.org/rfc/rfc9309.html#section-2.3.1.2).
+  Set `Fetcher(max_redirects=10)` for longer chains, or `max_redirects=0` to disable redirects.
+  Every hop counts, including revisited URLs. Exhausting the limit returns the last redirect's
+  HTTP status as a fetch error; `robots.txt` retains the conservative `unreachable` (disallow)
+  behavior. The same limit applies to resource and policy fetches.
 - This does not tell you what the law requires.
 
 ## Tested against
